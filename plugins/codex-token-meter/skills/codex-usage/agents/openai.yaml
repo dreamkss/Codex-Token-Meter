@@ -1,0 +1,4 @@
+interface:
+  display_name: "刻度 · Codex 用量"
+  short_description: "在 Codex 右侧查看本机 token 与 API 等价估算，支持定时与手动刷新"
+  default_prompt: "用 $codex-usage 在 Codex 右侧打开实时用量侧栏，显示今天的 token 和 API 等价估算。"

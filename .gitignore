@@ -1,0 +1,16 @@
+/.work/
+/本机报告/
+/releases/
+__pycache__/
+*.pyc
+.meter-panel.json
+*.cache
+*.idx
+*.csv
+*.jsonl
+*.jsonl.zst
+.env
+.env.*
+/.codex/
+node_modules/
+.DS_Store

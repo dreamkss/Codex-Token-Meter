@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>刻度 · 用量侧栏</title>
+<style>
+:root{color-scheme:dark;--mint:#65e1ce;--sub:#a3b1c4;--line:#293340;--blue:#88abff;--gold:#ffbf87;color:#eff5fc;background:#0b0e13;font:14px/1.5 Inter,"Segoe UI",Arial,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse 100% 340px at 15% 100px,#10363255,transparent)}
+main{max-width:660px;margin:auto;padding:clamp(12px,4vw,20px)}h1,h2,p,dl,dd,figure{margin:0}h1{font-size:17px}h2{font-size:14px}
+button,a{color:inherit;cursor:pointer;font:inherit;text-decoration:none;background:none;border:0;padding:0}
+button:hover,a:hover{color:#fff}button:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.row,header,footer,.brand,a,button,dl>div,dt{display:flex;align-items:center;gap:7px}
+.row,header,footer,dl>div{justify-content:space-between}
+.small,figcaption,footer{font-size:12px;color:var(--sub)}
+header{margin:1px 0 15px}.brand{gap:9px}.brand h1 span{font-size:13px;font-weight:450;color:#b6c3d4;margin-left:8px}
+#dashboard{font-size:12px;color:var(--mint);border-radius:6px;padding:5px 0 5px 6px;gap:4px}
+#dashboard:hover{text-decoration:underline}
+#refresh{font-size:12px;color:var(--mint);border-radius:7px;border:1px solid #315355;padding:5px 9px;background:#142d2f}
+#refresh:disabled{opacity:.65}#refreshStatus{margin-top:9px;color:var(--mint);font-size:12px}#refreshStatus.failure{color:var(--gold)}
+.updated{margin:0 0 10px;gap:4px;flex-wrap:wrap}#stamp{font-size:11px;color:var(--sub)}
+#periods{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;background:#10151d;border:1px solid var(--line);border-radius:11px;padding:3px}
+#periods button{justify-content:center;color:#b2bed0;font-size:13px;min-height:32px;border-radius:7px;white-space:nowrap}
+#periods button:hover{background:#1b2430;color:white}
+#periods button[aria-pressed=true]{background:#20403f;color:#8ff3df;font-weight:600}
+section{background:#131820;border:1px solid var(--line);padding:clamp(13px,4vw,20px);border-radius:15px;margin-top:12px}
+.usage{background:linear-gradient(155deg,#162d31,#131b24 50%,#131820);border-color:#2b4248}
+.usage h2{color:#c3d8db;font-size:13px;font-weight:500}
+#total{margin:3px 0 13px;font-size:clamp(26px,9vw,42px);line-height:1.22;letter-spacing:-.035em;font-weight:650;overflow-wrap:anywhere}
+#bars{height:54px;display:flex;align-items:stretch;gap:clamp(2px,.8vw,5px)}
+#bars span{display:flex;align-items:end;flex:1;min-width:0}
+#bars i{display:block;background:linear-gradient(#7af0d7,#349e99);min-height:2px;width:100%;border-radius:3px 3px 1px 1px}
+#bars .empty i{background:#34464f}
+#bars span:hover i{background:#acffee}
+figcaption{margin-top:5px;gap:4px;font-size:11px}
+#costline{margin-top:14px;border-top:1px solid #2a3945;padding-top:13px;flex-wrap:wrap}
+#cost{font-size:clamp(18px,5.5vw,23px);font-weight:650;color:var(--mint);letter-spacing:-.02em;overflow-wrap:anywhere}
+#basis,#unpriced,#warnings{margin-top:5px;overflow-wrap:anywhere}
+#unpriced,#warnings{color:#e9c399;font-size:12px}
+dl{margin-top:12px}dl>div{padding:4px 0}dt{color:#cdd8e6;font-size:13px}dd{font-weight:550}
+dt::before{content:"";width:8px;height:8px;background:var(--blue);border-radius:3px}
+.out dt::before{background:var(--gold)}
+.sub{padding:0 0 4px 15px}.sub dt::before{display:none}.sub dt,.sub dd{font-size:12px;color:var(--sub);font-weight:400}
+.hit{margin-top:10px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:#c8d5e4}
+#rate{font-weight:600;color:var(--mint)}
+.track{background:#2a3542;height:5px;overflow:hidden;border-radius:4px;margin-top:8px}
+#progress{background:var(--mint);width:0;height:100%;border-radius:4px}
+footer{margin-top:11px;flex-wrap:wrap;gap:2px 9px}#refresh{min-height:28px;gap:5px;border-radius:4px}
+#meta{font-size:11px;line-height:1.6;color:#94a3b8;margin-top:3px;overflow-wrap:anywhere}
+@media(max-width:335px){.brand h1 span{display:none}#periods button{font-size:12px}#periods{gap:1px}.small{font-size:11px}#costline{gap:4px}}
+</style>
+</head>
+<body>
+<main>
+ <header>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#143738"/><g transform="skewX(-12)" fill="#64E4CC"><rect x="12" y="21" width="5.8" height="10" rx="2"/><rect x="21.2" y="14" width="5.8" height="17" rx="2"/><rect x="30.4" y="8" width="5.8" height="23" rx="2" fill="#A2F5DB"/></g></svg><h1>刻度<span>Codex 用量</span></h1></div>
+  <a id="dashboard" href="./用量看板.html">完整看板<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+ </header>
+ <div class="updated row"><span id="stamp"></span>
+  <button id="refresh"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2v4h-4M13.5 6a6 6 0 1 0 0 4"/></svg><span id="refreshLabel">立即刷新</span></button>
+ </div>
+ <div role="group" aria-label="统计时段" id="periods">
+  <button data-period="today">今天</button><button data-period="7d">近 7 天</button><button data-period="month">本月</button><button data-period="all">累计</button>
+ </div>
+ <p id="refreshStatus" role="status" hidden></p>
+ <section class="usage" aria-live="polite">
+  <div class="row"><h2>已用 tokens</h2><span class="small" id="sessions"></span></div>
+  <p id="total"></p>
+  <figure><div id="bars" aria-hidden="true"></div><figcaption class="row"><span id="start"></span><span id="unit"></span><span id="end"></span></figcaption></figure>
+  <div class="row" id="costline"><h2>API 等价估算</h2><span id="cost"></span></div>
+  <p class="small" id="basis"></p><p id="unpriced" hidden></p>
+ </section>
+ <section>
+  <h2>用量构成</h2>
+  <dl>
+   <div><dt>输入</dt><dd id="input"></dd></div><div class="sub"><dt>其中缓存命中</dt><dd id="cached"></dd></div>
+   <div class="out"><dt>输出</dt><dd id="output"></dd></div><div class="sub"><dt>其中推理</dt><dd id="reasoning"></dd></div>
+  </dl>
+  <div class="row hit"><span>输入缓存命中率</span><span id="rate"></span></div>
+  <div class="track" aria-hidden="true"><div id="progress"></div></div>
+ </section>
+ <p id="warnings" hidden></p>
+ <footer><p id="meta"></p></footer>
+</main>
+<script type="application/json" id="dataset">/*METER_DATA*/</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('dataset').textContent);
+const fmt=n=>n.toLocaleString('en-US');
+const usd=n=>n==null?'—':n>0&&n<.01?'< $0.01':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const day=s=>Date.parse(s+'T00:00:00Z')/86400000;
+const date=n=>new Date(n*86400000).toISOString().slice(0,10);
+const buttons=[...$('periods').children];
+const stateKey='codex-meter-sidebar:'+location.pathname;
+let mode='today';
+function trend(){
+ const last=day(data.today);
+ const first={today:last,'7d':last-6,month:day(data.today.slice(0,8)+'01'),all:day(data.first)}[mode];
+ const hourly=first===last, count=hourly?24:last-first+1;
+ const step=Math.max(1,Math.ceil(count/31));
+ const totals=Array(Math.ceil(count/step)).fill(0);
+ for(const r of data.rows){
+  const d=day(r[0]);
+  if(d>=first&&d<=last)totals[Math.floor((hourly?r[1]:d-first)/step)]+=r[2];
+ }
+ const max=Math.max(1,...totals);
+ $('bars').replaceChildren();
+ for(const [i,n] of totals.entries()){
+  const box=document.createElement('span'),bar=document.createElement('i');
+  const a=first+i*step,b=Math.min(last,a+step-1);
+  const label=hourly?String(i).padStart(2,'0')+':00':date(a)+(a===b?'':' 至 '+date(b));
+  box.title=label+' · '+fmt(n)+' tokens';
+  if(n===0)box.className='empty';
+  bar.style.height=(n/max*100)+'%';
+  box.append(bar);$('bars').append(box);
+ }
+ $('start').textContent=hourly?'00:00':date(first);
+ $('end').textContent=hourly?'23:00':data.today;
+ $('unit').textContent=hourly?'每小时':step===1?'每天':'每 '+step+' 天';
+}
+function show(period){
+ mode=period;
+ for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.period===mode));
+ const x=data.periods[mode];
+ for(const key of ['total','input','cached','output','reasoning'])$(key).textContent=fmt(x[key]);
+ $('sessions').textContent=fmt(x.sessions)+' 个会话';
+ const rate=x.input?x.cached/x.input*100:0;
+ $('rate').textContent=x.input?rate.toFixed(1)+'%':'—';
+ $('progress').style.width=rate+'%';
+ $('cost').textContent=x.api_usd==null?'暂无报价':usd(x.api_usd);
+ $('basis').textContent=(x.unpriced_tokens&&x.api_usd!=null?'仅已定价部分 · ':'')+'标准价（美元）· 非实际账单';
+ $('unpriced').hidden=!x.unpriced_tokens;
+ $('unpriced').textContent=x.unpriced_tokens?fmt(x.unpriced_tokens)+' tokens 未计价':'';
+ trend();
+}
+function display(next){
+ Object.assign(data,next);
+ $('stamp').textContent='更新于 '+data.asOf.slice(5,19).replace('T',' ');
+ $('meta').textContent=data.tz+' · 单价表 '+data.priceDate+' · '+(location.protocol==='file:'?'离线快照':'每分钟自动更新');
+ $('warnings').hidden=!data.warnings.length;
+ $('warnings').textContent=data.warnings.join('，');
+ show(mode);
+}
+try{const prior=sessionStorage.getItem(stateKey);if(buttons.some(b=>b.dataset.period===prior))mode=prior}catch{}
+for(const b of buttons)b.onclick=()=>{
+ show(b.dataset.period);
+ try{sessionStorage.setItem(stateKey,mode)}catch{}
+};
+display(data);
+/*METER_REFRESH*/
+attachRefresh('sidebar',display);
+</script>
+</body>
+</html>

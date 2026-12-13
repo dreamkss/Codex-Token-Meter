@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codex-token-meter",
+  "version": "1.1.0",
+  "description": "在 Codex 右侧栏查看本机 token 用量和 API 等价估算。支持定时更新、立即刷新、分组看板和 CSV。",
+  "keywords": [
+    "tokens",
+    "codex",
+    "usage",
+    "统计",
+    "用量",
+    "缓存"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "刻度 · Codex 用量",
+        "shortDescription": "右侧栏查看 token 与 API 等价费用，可自动或手动刷新。",
+        "longDescription": "在 Codex 内打开实时用量侧栏或完整看板，每分钟更新，支持立即刷新。按日期、项目、模型、会话和来源筛选，区分缓存输入与推理输出。按模型标准 API 价格估算美元，单列未计价用量。支持离线报告和 CSV。",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "在 Codex 右侧打开刻度用量侧栏",
+          "打开刻度完整看板，显示 API 等价价格",
+          "今天用了多少 token，按 API 价格约合多少美元？"
+        ],
+        "brandColor": "#5DDDD0",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg"
+      }
+    }
+  }
+}
