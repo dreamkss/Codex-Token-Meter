@@ -137,7 +137,7 @@ def spreadsheet_safe(s):
     return "'"+s if s.lstrip().startswith(('=','+','-','@')) else s
 
 
-def main(args):
+def main(args, *, native=False, reuse=False, publish=False):
     tz=ZoneInfo(args.tz)
     home=args.home.expanduser().resolve()
     if not home.is_dir():
@@ -145,13 +145,15 @@ def main(args):
     for output in (args.html,args.sidebar,args.cache):
         if output and any(output.expanduser().resolve().is_relative_to(home/k) for k in ('sessions','archived_sessions')):
             raise ValueError('请选择会话目录以外的输出位置')
-    threads,diagnostics=collect(home,args.cache.expanduser() if args.cache else None)
+    threads,diagnostics=collect(home,args.cache.expanduser() if args.cache else None,
+                                 reuse=reuse,publish=publish)
     if args.anonymous:
         for item in threads:
             item['session']=item['root'][:8]
             item['short']=item['id'][:8]
     rows=buckets(threads,tz,args.anonymous)
-    now=datetime.now(tz)
+    now=(datetime.fromtimestamp(diagnostics['snapshot_epoch'],tz)
+         if 'snapshot_epoch' in diagnostics else datetime.now(tz))
     today=now.date()
     first=min(today,date.fromisoformat(rows[0][0])) if rows else today
     session=args.session[-8:] if args.session else None
@@ -183,6 +185,11 @@ def main(args):
     warnings=[f'{title} {diagnostics[key]}' for key,title in flags.items() if diagnostics[key]]
     if not diagnostics['files']:
         warnings.append('未找到本机会话文件')
+    if native:
+        # Return the same counters in memory, without a server or an HTML export.
+        import quality
+        return dict(result, rows=rows, today=today, first=first, warnings=warnings,
+                    signals=quality.signals(threads,tz) if not args.anonymous else [])
     if warnings:
         print('统计提示 · '+'，'.join(warnings),file=sys.stderr)
     views={}

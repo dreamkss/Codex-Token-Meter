@@ -3,7 +3,8 @@ function attachRefresh(view, applySnapshot) {
  const live=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&
    /^\/[A-Za-z0-9_-]{43}\/[^/]+$/.test(location.pathname);
  const btn=$('refresh'), label=$('refreshLabel'), status=$('refreshStatus');
- let busy=false, last=0, timeout;
+ const interval=15*60*1000;
+ let busy=false, last=0, timeout,timer;
  const say=(s,failed=false)=>{
    status.hidden=false;status.textContent=s;status.classList.toggle('failure',failed);
    clearTimeout(timeout);
@@ -16,7 +17,7 @@ function attachRefresh(view, applySnapshot) {
    return;
  }
  const refresh=async manual=>{
-   if(busy||(!manual&&(document.hidden||Date.now()-last<55000||document.querySelector('dialog[open]'))))return;
+   if(busy||(!manual&&(document.hidden||Date.now()-last<interval||document.querySelector('dialog[open]'))))return;
    busy=true;btn.disabled=true;btn.setAttribute('aria-busy','true');
    if(manual)label.textContent='更新中…';
    const abort=new AbortController(),timeoutId=setTimeout(()=>abort.abort(),30000);
@@ -34,11 +35,12 @@ function attachRefresh(view, applySnapshot) {
    }finally{
      clearTimeout(timeoutId);busy=false;btn.disabled=false;
      btn.removeAttribute('aria-busy');label.textContent='立即刷新';
+     clearTimeout(timer);timer=setTimeout(tick,interval);
    }
  };
  btn.onclick=()=>refresh(true);
  btn.title='现在重新统计本机用量';
- setInterval(()=>refresh(false),60000);
+ function tick(){timer=setTimeout(tick,interval);refresh(false)}
  document.addEventListener('visibilitychange',()=>refresh(false));
  refresh(false);
 }

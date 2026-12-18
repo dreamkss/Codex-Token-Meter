@@ -9,6 +9,8 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
+import quality
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime
@@ -25,6 +27,7 @@ DECODE_ERRORS = (OSError, EOFError, ValueError, RuntimeError) + ((zstd.ZstdError
 KEYS = ('input_tokens','cached_input_tokens','output_tokens','reasoning_output_tokens','cache_write_input_tokens','total_tokens')
 ZERO = (0,)*len(KEYS)
 CACHE_VERSION = 2
+QUALITY_VERSION = 2  # 1.4.0 missed compacted records with an ordinal in the header.
 MAX_LINE = 4 * 1024 * 1024
 UNKNOWN = '未知模型'
 PRIV = re.compile(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
@@ -87,17 +90,47 @@ def decoded(path):
                     raise OSError('压缩文件不完整')
 
 
-def relevant(reader, diag):
+def compact_timestamp(head):
+    """Decode only top-level metadata, regardless of the order of the header fields."""
+    if b'"compacted"' not in head:
+        return None
+    # The payload can contain megabytes of conversation history. Never parse it.
+    boundary = re.search(rb',\s*"payload"\s*:',head)
+    try:
+        meta = json.loads(head[:boundary.start()]+b'}' if boundary else head)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(meta,dict) and meta.get('type')=='compacted':
+        return meta.get('timestamp')
+    return None
+
+
+def relevant(reader, diag, cursor=None):
     """Skip arbitrary-size non-accounting payloads, including embedded images."""
-    sequential = 0
+    sequential = cursor['ordinal'] if cursor else 0
     while True:
         raw = reader.readline(MAX_LINE)
         if not raw:
             break
         ordinal = sequential
         sequential += 1
+        if cursor is not None:
+            cursor['ordinal']=sequential
         head = raw[:320]
+        compact = compact_timestamp(head)
+        if compact is not None:
+            while len(raw)==MAX_LINE and not raw.endswith(b'\n'):
+                tail=reader.readline(MAX_LINE)
+                if not tail:
+                    break
+                raw=tail
+            if not raw.rstrip().endswith(b'}'):
+                diag['partial_lines']+=1
+                continue
+            yield ordinal,compact,'compacted',{}
+            continue
         wanted = (b'"token_count"' in head or b'"session_meta"' in head or
+                  b'"context_compacted"' in head or
                   b'"turn_context"' in head or b'"turn_started"' in head or
                   b'"task_started"' in head)
         if len(raw) >= MAX_LINE and not raw.endswith(b'\n'):
@@ -161,7 +194,20 @@ def project(cwd):
     return label(re.split(r'[/\\]',cleaned)[-1], '根目录'), digest(cleaned)
 
 
-def scan(path):
+# Active plain rollouts grow by appending complete records. Store parser state,
+# never message text. Reject truncation, rotation, partial lines and a changed
+# header or former tail. Compressed archives always use the normal full scan.
+def edge_digest(reader, offset):
+    reader.seek(0)
+    first=reader.read(min(offset,4096))
+    reader.seek(max(0,offset-4096))
+    last=reader.read(min(offset,4096))
+    if not last.endswith(b'\n'):
+        return None
+    return hashlib.blake2s(first+last,digest_size=16).hexdigest()
+
+
+def scan(path, *, identity=None, previous=None, diagnostics=None):
     diag = Counter()
     file_id = re.sub(r'\.jsonl(?:\.zst)?$', '', path.name)
     thread = root = file_id
@@ -172,9 +218,37 @@ def scan(path):
     projects = {}
     model_set = {}
     events = []
+    signals = {}
+    compactions = set()
     prev, prev_single = ZERO, None
+    cursor={'ordinal':0} if identity and path.suffix=='.jsonl' else None
     with decoded(path) as reader:
-        for i, timestamp, typ, p in relevant(reader, diag):
+        if cursor is not None and previous:
+            old=previous['resume']
+            offset=old['offset']
+            if (0<offset<os.fstat(reader.fileno()).st_size and old['edge'] and
+                    old['edge']==edge_digest(reader,offset)):
+                reader.seek(offset)
+                cursor['ordinal']=old['ordinal']
+                kind=previous['kind']
+                has_header,boundary,created,fork=old['header']
+                model,turn,folder,folder_id=old['current']
+                projects={tuple(p):j for j,p in enumerate(previous['projects'])}
+                model_set={name:j for j,name in enumerate(previous['models'])}
+                events=list(previous['events'])
+                signals=previous['quality']
+                compactions=set(old['compactions'])
+                diag=Counter(previous['diag'])
+                prev=tuple(old['prev'])
+                if old['single']:
+                    t,k,v=old['single']
+                    prev_single=(t,k,tuple(v) if v else None)
+            else:
+                previous=None
+                reader.seek(0)
+        else:
+            previous=None
+        for i, timestamp, typ, p in relevant(reader, diag, cursor):
             if typ == 'session_meta':
                 if has_header:
                     # A fork may contain a copy of the parent's header.
@@ -190,12 +264,17 @@ def scan(path):
                 model = label(p.get('model'),UNKNOWN)
                 folder, folder_id = project(p.get('cwd'))
                 continue
+            if kind==KINDS[0] and i>=boundary:
+                stamp=parse_time(timestamp)
+                if stamp and not (fork and created and stamp<created):
+                    quality.observe(signals,stamp,typ,p,compactions)
             if typ == 'turn_context' or (typ=='event_msg' and p.get('type') in ('turn_started','task_started')):
                 if p.get('model'):
                     model = label(p.get('model'),UNKNOWN)
                 if p.get('cwd') and i>=boundary:
                     folder, folder_id = project(p.get('cwd'))
-                turn = str(p.get('turn_id') or turn)
+                if p.get('turn_id'):
+                    turn = digest(p['turn_id'])
                 continue
             if typ!='event_msg' or p.get('type')!='token_count':
                 continue
@@ -256,8 +335,26 @@ def scan(path):
             mid = model_set.setdefault(active,len(model_set))
             pid = projects.setdefault((folder,folder_id),len(projects))
             events.append((ts,mid,pid,inp,cached,out,reason,write,amount))
-    return {'id':digest(thread),'root':digest(root),'short':short_id(thread),'session':short_id(root),
-            'kind':kind,'models':list(model_set),'projects':list(projects),'events':events,'diag':diag}
+        if cursor is not None:
+            offset=reader.tell()
+            edge=edge_digest(reader,offset) if has_header and offset>=1024*1024 else None
+            if edge:
+                cursor.update(identity=identity,offset=offset,edge=edge,header=[has_header,boundary,created,fork],
+                              current=[model,turn,folder,folder_id],compactions=sorted(compactions),
+                              prev=prev,single=prev_single)
+            else:
+                cursor=None
+    result={'id':digest(thread),'root':digest(root),'short':short_id(thread),'session':short_id(root),
+            'kind':kind,'models':list(model_set),'projects':list(projects),'events':events,'diag':diag,
+            'quality':signals,'quality_version':QUALITY_VERSION}
+    if previous:
+        if diagnostics is not None:
+            diagnostics['resumed_files']+=1
+        for k in ('id','root','short','session'):
+            result[k]=previous[k]
+    if cursor:
+        result['resume']=cursor
+    return result
 
 
 def short_id(s):
@@ -284,29 +381,54 @@ def filelist(home,diag):
                     if not stat.S_ISREG(st.st_mode):
                         diag['skipped_links']+=1
                         continue
-                    yield path, digest((path.relative_to(home),st.st_ino,st.st_dev,st.st_size,st.st_mtime_ns,st.st_ctime_ns))
+                    identity=(path.relative_to(home),st.st_ino,st.st_dev)
+                    yield path, digest((*identity,st.st_size,st.st_mtime_ns,st.st_ctime_ns)),digest(identity)
                 except OSError:
                     failed(None)
 
 
-def collect(home, cache=None):
-    old, fresh, by_thread = {},{},{}
+def collect(home, cache=None, *, reuse=False, publish=False):
+    old, fresh = {},{}
     d=Counter()
+    origin=digest(str(home.resolve()))
     prefix=b'{"meter_cache":'
     if cache and cache.is_file() and not cache.is_symlink():
         try:
             raw=json.loads(cache.read_bytes())
             if isinstance(raw,dict) and raw.get('meter_cache')==CACHE_VERSION and isinstance(raw.get('files'),dict):
-                old=raw['files']
+                old=raw['files'] if raw.get('origin',origin)==origin else {}
+                sampled=raw.get('sampled',0)
+                if (reuse and raw.get('origin')==origin and raw.get('signals_version')==QUALITY_VERSION
+                        and type(sampled) in (int,float) and 0<=time.time()-sampled<900
+                        and isinstance(raw.get('diagnostics'),dict)):
+                    d=Counter(raw['diagnostics'])
+                    d['cached_files']=len(old)
+                    d['snapshot_epoch']=sampled
+                    return aggregate(old,d)
         except (OSError,ValueError,RecursionError):
             d['cache_rebuilt']+=1
-    for path,key in filelist(home,d):
+    upgraded=False
+    cursors={item['resume'].get('identity'):item for item in old.values()
+             if isinstance(item,dict) and isinstance(item.get('resume'),dict)
+             and isinstance(item['resume'].get('identity'),str) and item.get('quality_version')==QUALITY_VERSION}
+    for path,key,identity in filelist(home,d):
         d['files']+=1
         d['compressed']+=path.suffix=='.zst'
         item=old.get(key)
+        if (isinstance(item,dict) and item.get('kind')==KINDS[0] and
+                (item.get('quality_version')!=QUALITY_VERSION or 'quality' not in item)):
+            # Refresh even unchanged, archived primary logs once. Reuse unrelated counters.
+            item=None
+            upgraded=True
         if not isinstance(item,dict) or not {'id','kind','events','diag','projects','models','short','session','root'}<=item.keys():
             try:
-                item=scan(path)
+                previous=cursors.get(identity)
+                try:
+                    item=scan(path,identity=identity if cache else None,previous=previous,diagnostics=d)
+                except (KeyError,TypeError,ValueError,IndexError,OverflowError):
+                    if not previous:
+                        raise
+                    item=scan(path,identity=identity)
             except ModuleNotFoundError:
                 d['zstd_missing']+=1
                 continue
@@ -316,6 +438,19 @@ def collect(home, cache=None):
         else:
             d['cached_files']+=1
         fresh[key]=item
+    if cache and (publish or fresh.keys()!=old.keys() or d['cache_rebuilt'] or upgraded):
+        try:
+            body={'meter_cache':CACHE_VERSION,'files':fresh,'origin':origin,
+                  'sampled':time.time(),'signals_version':QUALITY_VERSION,'diagnostics':dict(d)}
+            write_private(cache,json.dumps(body,ensure_ascii=False,separators=(',',':')).encode(),prefix)
+        except (OSError,ValueError):
+            d['cache_disabled']+=1
+    return aggregate(fresh,d)
+
+
+def aggregate(fresh,d):
+    by_thread={}
+    for item in fresh.values():
         tid=item['id']
         if tid in by_thread:
             d['duplicate_files']+=1
@@ -325,11 +460,6 @@ def collect(home, cache=None):
             if rank(item)<=rank(by_thread[tid]):
                 continue
         by_thread[tid]=item
-    if cache and (fresh.keys()!=old.keys() or d['cache_rebuilt']):
-        try:
-            write_private(cache,json.dumps({'meter_cache':CACHE_VERSION,'files':fresh},ensure_ascii=False,separators=(',',':')).encode(),prefix)
-        except (OSError,ValueError):
-            d['cache_disabled']+=1
     for item in by_thread.values():
         d.update(item['diag'])
         d['threads']+=1
@@ -363,4 +493,3 @@ def buckets(threads, tz, anonymize=False):
             for j,number in enumerate((inp,cached,out,reason,total,1,nano,unpriced,long,max(0,write))):
                 row[j]+=number
     return [(*k,*v) for k,v in sorted(grouped.items())]
-

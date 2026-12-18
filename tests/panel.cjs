@@ -74,7 +74,12 @@ async function check(page,origin,base,home){
   assert.equal(await tokens('#total'),306000);
   await amount('#cost',.35);
   assert.equal(await all.getAttribute('aria-pressed'),'true');
+  let timers=0;
+  page.on('request',req=>{if(req.headers()['x-meter-refresh']==='timer')timers++});
+  await page.clock.fastForward(14*60*1000);
+  assert.equal(timers,0,'no automatic refresh before 15 minutes');
   await refresh('sidebar','timer',()=>page.clock.fastForward(61000));
+  assert.equal(timers,1);
   assert.equal(await all.getAttribute('aria-pressed'),'true');
 
   await page.setViewportSize({width:1240,height:940});

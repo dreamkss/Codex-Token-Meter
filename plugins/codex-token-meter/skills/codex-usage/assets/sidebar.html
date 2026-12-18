@@ -139,7 +139,7 @@ function show(period){
 function display(next){
  Object.assign(data,next);
  $('stamp').textContent='更新于 '+data.asOf.slice(5,19).replace('T',' ');
- $('meta').textContent=data.tz+' · 单价表 '+data.priceDate+' · '+(location.protocol==='file:'?'离线快照':'每分钟自动更新');
+ $('meta').textContent=data.tz+' · 单价表 '+data.priceDate+' · '+(location.protocol==='file:'?'离线快照':'每 15 分钟自动更新');
  $('warnings').hidden=!data.warnings.length;
  $('warnings').textContent=data.warnings.join('，');
  show(mode);

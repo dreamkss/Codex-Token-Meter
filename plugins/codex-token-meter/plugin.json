@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-token-meter",
-  "version": "1.1.0",
-  "description": "在 Codex 右侧栏查看本机 token 用量和 API 等价估算。支持定时更新、立即刷新、分组看板和 CSV。",
+  "version": "1.5.0",
+  "description": "查看本机 Token 用量和 API 等价估算，跟踪模型、推理档位和上下文压缩，支持动态出题、分组基准与连续低分提醒。内页需单独安装 Linux 导航适配器。",
   "keywords": [
     "tokens",
     "codex",
@@ -15,13 +15,13 @@
     "com.openai": {
       "interface": {
         "displayName": "刻度 · Codex 用量",
-        "shortDescription": "右侧栏查看 token 与 API 等价费用，可自动或手动刷新。",
-        "longDescription": "在 Codex 内打开实时用量侧栏或完整看板，每分钟更新，支持立即刷新。按日期、项目、模型、会话和来源筛选，区分缓存输入与推理输出。按模型标准 API 价格估算美元，单列未计价用量。支持离线报告和 CSV。",
+        "shortDescription": "查看 Token 用量、API 等价估算与模型表现，支持六维测验和本地评分。",
+        "longDescription": "配合本地导航适配器，在壁纸模式的左侧点击刻度，在主区域查看用量。可按日期、模型、项目、来源、会话、线程分组。也提供独立 Linux 窗口和 CSV 导出。",
         "category": "Productivity",
         "defaultPrompt": [
-          "在 Codex 右侧打开刻度用量侧栏",
-          "打开刻度完整看板，显示 API 等价价格",
-          "今天用了多少 token，按 API 价格约合多少美元？"
+          "在 GPT 主区域打开刻度",
+          "打开刻度独立窗口",
+          "按模型查看近 7 天的用量和 API 等价估算"
         ],
         "brandColor": "#5DDDD0",
         "composerIcon": "./assets/icon.svg",

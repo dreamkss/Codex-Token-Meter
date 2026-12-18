@@ -43,9 +43,9 @@ class Panel(ThreadingHTTPServer):
         with self.lock:
             self.last_use=time.monotonic()
             # Several Codex tabs can be visible. Share automatic scans, always run manual ones.
-            if not manual and self.updated and self.last_use-self.updated < 50:
+            if not manual and self.updated and self.last_use-self.updated < 15*60:
                 return
-            self.views=usage.main(self.args)
+            self.views=usage.main(self.args,reuse=not manual,publish=True)
             self.updated=time.monotonic()
 
 

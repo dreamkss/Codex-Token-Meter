@@ -448,7 +448,7 @@ function init(){
  });
  $('sidebarLink').hidden=!data.hasSidebar;
  listen('priceInfo',()=>$('rates').showModal());
- $('refreshHelp').textContent=location.protocol==='file:'?'当前是离线快照。在 Codex 说「打开刻度侧栏」可直接刷新本机用量。':'页面打开时每分钟自动更新。点击「立即刷新」可重新统计本机用量，保留日期与筛选条件。';
+ $('refreshHelp').textContent=location.protocol==='file:'?'当前是离线快照。在 Codex 说「打开刻度侧栏」可直接刷新本机用量。':'页面打开时每 15 分钟自动更新。点击「立即刷新」可重新统计本机用量，保留日期与筛选条件。';
  metadata();
  filter();
  let timer;
