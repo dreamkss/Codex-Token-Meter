@@ -70,12 +70,18 @@ def main():
                 with dst.open('x') as out:
                     out.write(content)
             elif dst.read_text()!=content:
-                with NamedTemporaryFile('w', dir=units, delete_on_close=False) as out:
-                    out.write(content)
-                    out.close()
+                tmp_path = None
+                try:
+                    with NamedTemporaryFile('w', dir=units, delete=False) as out:
+                        tmp_path = out.name
+                        out.write(content)
                     if not matches(dst,content):
                         raise SystemExit('Unit changed during update.')
-                    os.replace(out.name,dst)
+                    os.replace(tmp_path,dst)
+                    tmp_path = None
+                finally:
+                    if tmp_path and os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
         system('daemon-reload')
         system('enable','--now',trigger)
         system('restart',service)
